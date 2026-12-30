@@ -1,0 +1,28 @@
+{
+  "results": [
+    {
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "verified": true,
+      "iterations": 2,
+      "total_tokens": 3195,
+      "latency_ms": 810,
+      "cost_usd": 0.001479
+    },
+    {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct",
+      "verified": true,
+      "iterations": 2,
+      "total_tokens": 3195,
+      "latency_ms": 810,
+      "cost_usd": 0.000645
+    },
+    {
+      "model": "deepseek-ai/DeepSeek-V4-Pro",
+      "verified": true,
+      "iterations": 2,
+      "total_tokens": 3195,
+      "latency_ms": 810,
+      "cost_usd": 0.002368
+    }
+  ]
+}

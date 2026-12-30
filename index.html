@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PatchPilot — Sandbox Repair Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23121417'/%3E%3Cpath d='M9 11h14M9 16h9M9 21h12' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='square'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f7f8fa;
+      --ink: #121417;
+      --muted: #5d6470;
+      --line: #e2e5ea;
+      --line-dark: #c9ced6;
+      --accent: #1d4ed8;
+      --ok: #116329;
+      --ok-bg: #dafbe1;
+      --bad: #b42318;
+      --bad-bg: #ffebe9;
+      --mono: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--ink); line-height: 1.5; font-size: 14px; }
+
+    /* Single hairline workbench top bar */
+    header {
+      border-bottom: 1px solid var(--line);
+      padding: 13px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand strong { font-size: 16px; letter-spacing: -.02em; }
+    .brand span { color: var(--muted); font-size: 13px; }
+    .env-status { font-family: var(--mono); font-size: 12px; color: var(--muted); display: flex; gap: 16px; }
+    .env-status .live { color: var(--ok); font-weight: 600; }
+
+    .container { max-width: 1080px; margin: 0 auto; padding: 0 28px 64px; }
+
+    /* Flat inline command strip — NOT a sidebar card */
+    .composer {
+      padding: 22px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 720px) { .field-row { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    input, textarea, select {
+      width: 100%;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--line-dark);
+      border-radius: 4px;
+      padding: 7px 10px;
+      font: 13px var(--mono);
+    }
+    input:focus, textarea:focus, select:focus { outline: 2px solid rgba(29,78,216,.2); border-color: var(--accent); background: #fff; }
+    textarea { font-family: var(--sans); min-height: 54px; resize: vertical; }
+
+    .action-bar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+    .action-bar select { width: auto; min-width: 260px; }
+    .action-bar .iter-wrap { width: 76px; }
+    .check-inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer; }
+    .check-inline input { width: auto; }
+    .spacer { flex: 1; }
+    button {
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .btn-run { background: var(--ink); color: #fff; border: 1px solid var(--ink); }
+    .btn-run:hover { background: var(--accent); border-color: var(--accent); }
+    .btn-bench { background: #fff; color: var(--ink); border: 1px solid var(--line-dark); }
+    .btn-bench:hover { border-color: var(--ink); }
+    button:disabled { opacity: .5; cursor: wait; }
+    .err { color: var(--bad); font-size: 13px; margin-top: 8px; }
+
+    /* Plain inline telemetry line (like git log --stat) */
+    .stat-strip {
+      display: flex;
+      gap: 0;
+      border-bottom: 1px solid var(--line);
+      padding: 14px 0;
+      font-family: var(--mono);
+      font-size: 13px;
+      flex-wrap: wrap;
+    }
+    .stat { padding: 0 22px 0 0; margin-right: 22px; border-right: 1px solid var(--line); }
+    .stat:last-child { border-right: 0; }
+    .stat .k { color: var(--muted); font-size: 11px; display: block; font-family: var(--sans); }
+    .stat .v { font-weight: 700; font-size: 15px; }
+
+    /* CI-style minimal log lines */
+    .section-label { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 24px 0 10px; }
+    .trace-list { border-top: 1px solid var(--line); margin-bottom: 24px; }
+    .trace-row {
+      display: grid;
+      grid-template-columns: 22px 150px 1fr;
+      gap: 10px;
+      align-items: baseline;
+      padding: 8px 4px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .glyph { font-family: var(--mono); font-weight: 700; text-align: center; }
+    .glyph.pass { color: var(--ok); }
+    .glyph.fail { color: var(--bad); }
+    .glyph.done { color: var(--muted); }
+    .phase { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+    .empty { color: var(--muted); font-size: 13px; padding: 14px 0; }
+
+    /* Underlined tabs — GitHub PR style */
+    .tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    .tab {
+      background: transparent; border: 0; border-bottom: 2px solid transparent;
+      border-radius: 0; padding: 9px 2px; color: var(--muted); font-weight: 500;
+      white-space: nowrap;
+    }
+    .tab.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+    pre {
+      margin: 0;
+      padding: 16px 18px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-top: 0;
+      font: 12.5px/1.55 var(--mono);
+      overflow: auto;
+      max-height: 440px;
+      white-space: pre-wrap;
+    }
+    .diff-add { display: block; background: var(--ok-bg); color: var(--ok); margin: 0 -18px; padding: 0 18px; }
+    .diff-del { display: block; background: var(--bad-bg); color: var(--bad); margin: 0 -18px; padding: 0 18px; }
+    .foot-note { margin-top: 18px; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <strong>PatchPilot</strong>
+      <span>sandbox repair workbench</span>
+    </div>
+    <div class="env-status">
+      <span id="nebius-pill">checking api…</span>
+      <span id="tavily-pill">tavily: off</span>
+      <a href="https://github.com/dhruv-sharma07/patchpilot-nebius" style="color:var(--accent);text-decoration:none;font-weight:600;">GitHub ↗</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="composer">
+      <div class="field-row">
+        <div>
+          <label for="repo">Repository path</label>
+          <input id="repo" />
+        </div>
+        <div>
+          <label for="test_cmd">Sandbox test command</label>
+          <input id="test_cmd" />
+        </div>
+      </div>
+
+      <label for="issue">Issue / failing behavior</label>
+      <textarea id="issue"></textarea>
+
+      <div class="action-bar">
+        <select id="model" aria-label="Nebius Token Factory model"></select>
+        <input id="max_iters" class="iter-wrap" type="number" min="1" max="5" value="3" title="Max repair iterations" aria-label="Max repair iterations" />
+        <label class="check-inline"><input id="demo" type="checkbox" /> demo replay</label>
+        <span class="spacer"></span>
+        <button id="bench-btn" class="btn-bench" type="button">Compare 3 models</button>
+        <button id="run-btn" class="btn-run" type="button">Run repair</button>
+      </div>
+      <div id="err" class="err"></div>
+    </section>
+
+    <section class="stat-strip" aria-label="Run summary">
+      <div class="stat"><span class="k">Result</span><span class="v" id="m-status">—</span></div>
+      <div class="stat"><span class="k">Iterations</span><span class="v" id="m-iters">0</span></div>
+      <div class="stat"><span class="k">Tokens</span><span class="v" id="m-tokens">0</span></div>
+      <div class="stat"><span class="k">Est. Cost</span><span class="v" id="m-cost">$0.0000</span></div>
+    </section>
+
+    <div class="section-label">Execution log</div>
+    <div id="timeline" class="trace-list">
+      <div class="empty">No runs yet. Every edit executes inside an isolated temp copy — your source repository is never touched.</div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="diff">Unified Diff</button>
+      <button class="tab" data-tab="pr">PR Summary</button>
+      <button class="tab" data-tab="payload">Composio JSON</button>
+      <button class="tab" data-tab="bench">Model Benchmark</button>
+      <button class="tab" data-tab="final">Test Output</button>
+      <button class="tab" data-tab="base">Baseline Failure</button>
+    </div>
+    <pre id="output-box">(waiting for first run)</pre>
+
+    <p class="foot-note">Calls <code>https://api.tokenfactory.nebius.com/v1/</code> directly. Rejects path traversal, test-file edits, secret leaks, and destructive commands.</p>
+  </main>
+
+  <script>
+    const state = { run: null, bench: null, tab: 'diff' };
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function renderDiff(diff) {
+      if (!diff) return '(no diff)';
+      return diff.split('\n').map(line => {
+        if (line.startsWith('+') && !line.startsWith('+++')) return `<span class="diff-add">${esc(line)}</span>`;
+        if (line.startsWith('-') && !line.startsWith('---')) return `<span class="diff-del">${esc(line)}</span>`;
+        return esc(line);
+      }).join('\n');
+    }
+
+    function renderOutput() {
+      const box = document.getElementById('output-box');
+      if (state.tab === 'bench') {
+        if (!state.bench) { box.textContent = '(click Compare 3 models to benchmark)'; return; }
+        const lines = ['Model                                    | Pass | Iters | Tokens | Latency | Est. USD'];
+        lines.push('-'.repeat(88));
+        for (const r of state.bench) {
+          if (r.error) { lines.push(`${r.model.padEnd(40)} | ERR  | ${r.error}`); continue; }
+          lines.push(`${r.model.padEnd(40)} | ${(r.verified ? 'PASS' : 'FAIL').padEnd(4)} | ${String(r.iterations).padEnd(5)} | ${String(r.total_tokens).padEnd(6)} | ${String(r.latency_ms + 'ms').padEnd(7)} | $${Number(r.cost_usd).toFixed(6)}`);
+        }
+        box.textContent = lines.join('\n');
+        return;
+      }
+      if (!state.run) { box.textContent = '(waiting for first run)'; return; }
+      if (state.tab === 'diff') box.innerHTML = renderDiff(state.run.diff);
+      else if (state.tab === 'pr') box.textContent = state.run.pr_markdown;
+      else if (state.tab === 'payload') box.textContent = JSON.stringify(state.run.pr_payload || {}, null, 2);
+      else if (state.tab === 'final') box.textContent = state.run.final_output || '(empty)';
+      else box.textContent = state.run.baseline_output || '(empty)';
+    }
+
+    function renderRun(data) {
+      state.run = data;
+      const statusEl = document.getElementById('m-status');
+      statusEl.textContent = data.verified ? 'PASS' : 'FAIL';
+      statusEl.style.color = data.verified ? 'var(--ok)' : 'var(--bad)';
+      document.getElementById('m-iters').textContent = data.iterations_used;
+      document.getElementById('m-tokens').textContent = data.ledger.total_tokens;
+      document.getElementById('m-cost').textContent = '$' + Number(data.ledger.estimated_cost_usd).toFixed(4);
+
+      const glyphFor = s => s === 'pass' ? '✓' : s === 'fail' ? '✗' : '•';
+      const tl = document.getElementById('timeline');
+      tl.innerHTML = data.events.map(e => `
+        <div class="trace-row">
+          <span class="glyph ${esc(e.status)}">${glyphFor(e.status)}</span>
+          <span class="phase">${esc(e.phase)}${e.iteration ? ' #' + e.iteration : ''}</span>
+          <span>${esc(e.summary)}</span>
+        </div>
+      `).join('');
+      renderOutput();
+    }
+
+    document.querySelectorAll('.tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.tab = btn.dataset.tab;
+        renderOutput();
+      });
+    });
+
+    async function loadStaticDemo() {
+      const [runRes, benchRes] = await Promise.all([
+        fetch('./demo_run.json'),
+        fetch('./demo_bench.json'),
+      ]);
+      const runData = await runRes.json();
+      const benchData = await benchRes.json();
+      document.getElementById('repo').value = runData.repo;
+      document.getElementById('issue').value = runData.issue;
+      document.getElementById('test_cmd').value = 'python -m unittest discover -s tests';
+      const sel = document.getElementById('model');
+      sel.innerHTML = benchData.results.map(r => `<option value="${esc(r.model)}" ${r.model === runData.model ? 'selected' : ''}>${esc(r.model)}</option>`).join('');
+      document.getElementById('demo').checked = true;
+      document.getElementById('demo').disabled = true;
+      document.getElementById('nebius-pill').textContent = 'hosted demo replay';
+      document.getElementById('tavily-pill').textContent = 'live API runs locally';
+      state.bench = benchData.results;
+      renderRun(runData);
+      document.getElementById('err').style.color = 'var(--muted)';
+      document.getElementById('err').textContent = 'Static preview loaded from verified run ' + runData.run_id + '. Clone and run python -m patchpilot web with NEBIUS_API_KEY for live autonomous repairs.';
+    }
+
+    document.getElementById('run-btn').addEventListener('click', async () => {
+      await loadStaticDemo();
+    });
+
+    document.getElementById('bench-btn').addEventListener('click', async () => {
+      const res = await fetch('./demo_bench.json');
+      const data = await res.json();
+      state.bench = data.results;
+      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === 'bench'));
+      state.tab = 'bench';
+      renderOutput();
+    });
+
+    loadStaticDemo();
+  </script>
+</body>
+</html>
